@@ -15,8 +15,10 @@ plataforma. Úsalo SOLO en cuenta PRACTICE hasta validar. Alto riesgo.
 """
 import json
 import os
+import sys
 import threading
 import time
+import traceback
 from iqoptionapi.stable_api import IQ_Option
 
 # ------------------ CONFIGURACIÓN ------------------
@@ -115,6 +117,8 @@ def buscar_senal(velas):
 
 _stop = False
 _lock = threading.Lock()
+_candles_lock = threading.Lock()
+_buy_lock = threading.Lock()
 TZ = 0
 CABECERA = "fecha,activo,direccion,monto,resultado\n"
 
@@ -225,11 +229,38 @@ def _cerrar(api):
     threading.Thread(target=_c, daemon=True).start()
 
 
+def _donde():
+    try:
+        fr = traceback.extract_tb(sys.exc_info()[2])[-1]
+        return "%s:%d" % (os.path.basename(fr.filename), fr.lineno)
+    except Exception:
+        return "?"
+
+
 def _conectar(email, password, cuenta):
+    # La librería guarda la sesión anterior (SSID) a nivel de módulo y la reutiliza
+    # aunque el usuario o la contraseña sean otros. Se borra antes de cada conexión.
+    try:
+        from iqoptionapi import global_value
+        global_value.SSID = None
+        for nombre in ("check_websocket_if_connect", "websocket_error_reason"):
+            if hasattr(global_value, nombre):
+                setattr(global_value, nombre, None)
+    except Exception:
+        pass
     api = IQ_Option(email, password)
     ok, motivo = api.connect()
     if not ok:
         return None, str(motivo)
+    # Comprobación extra: la sesión debe pertenecer al email escrito
+    try:
+        perfil = _con_timeout(api.get_profile_ansyc, 10)
+        mail = str((perfil or {}).get("email", "")).strip().lower()
+        if mail and mail != str(email).strip().lower():
+            _cerrar(api)
+            return None, "invalid credentials (la sesión no corresponde a ese email)"
+    except Exception:
+        pass
     api.change_balance(cuenta)
     return api, ""
 
@@ -409,11 +440,13 @@ def run_bot(config_json, files_dir, logger):
         id_op = None
         try:
             if instrumento == "digitales":
-                ok, id_op = api.buy_digital_spot_v2(activo, monto, senal, exp)
+                with _buy_lock:
+                    ok, id_op = api.buy_digital_spot_v2(activo, monto, senal, exp)
                 if ok:
                     res = _esperar_digital(api, id_op, exp)
             else:
-                ok, id_op = api.buy(monto, activo, senal, exp)
+                with _buy_lock:
+                    ok, id_op = api.buy(monto, activo, senal, exp)
                 if ok:
                     res = float(api.check_win_v3(id_op))
             if not ok:
@@ -447,6 +480,7 @@ def run_bot(config_json, files_dir, logger):
             logger.alerta("Pausa activada", "%d pérdidas seguidas: pausa de %d min" % (max_perd, pausa_min))
 
     procesada = {}
+    avisados = set()
     ultimo_estado = 0.0
     while not _stop:
         with _lock:
@@ -474,44 +508,53 @@ def run_bot(config_json, files_dir, logger):
             if _stop:
                 break
             try:
-                velas = api.get_candles(activo, TIMEFRAME, VELAS_HISTORIAL + 1, time.time())
+                def _velas(a=activo):
+                    with _candles_lock:
+                        return api.get_candles(a, TIMEFRAME, VELAS_HISTORIAL + 1, time.time())
+
+                velas = _con_timeout(_velas, 30)
+                if not velas:
+                    if activo not in avisados:
+                        avisados.add(activo)
+                        log("%s: sin datos de velas (¿activo no soportado o cerrado?)." % activo)
+                    continue
+                velas = sorted(velas, key=lambda v: v["from"])[:-1]
+                if len(velas) < 30 or procesada.get(activo) == velas[-1]["from"]:
+                    continue
+                procesada[activo] = velas[-1]["from"]
+
+                senal = buscar_senal(velas)
+                if not senal:
+                    continue
+                log("[%s] %s: tercer toque -> %s" % (_hms(), activo, senal.upper()))
+
+                motivo_no = None
+                with _lock:
+                    if not _en_horario(hini, hfin):
+                        motivo_no = "fuera de horario"
+                    elif est["pl"] <= -stop_loss or est["pl"] >= take_profit:
+                        motivo_no = "límite de sesión alcanzado"
+                    elif time.time() < est["pausa_hasta"]:
+                        motivo_no = "bot en pausa"
+                    elif max_ops > 0 and est["ops"] + len(est["abiertas"]) >= max_ops:
+                        motivo_no = "límite de operaciones del día"
+                    elif len(est["abiertas"]) >= max_simul:
+                        motivo_no = "máximo de operaciones simultáneas"
+                    elif activo in est["abiertas"]:
+                        motivo_no = "ya hay una operación abierta en este activo"
+                    else:
+                        est["abiertas"].add(activo)
+                if motivo_no:
+                    log("Señal ignorada: %s." % motivo_no)
+                    continue
+
+                logger.alerta("Señal %s" % senal.upper(), "%s: tercer toque, abriendo operación" % activo)
+                h = threading.Thread(target=ejecutar, args=(activo, senal), daemon=True)
+                h.start()
+                hilos.append(h)
             except Exception as e:
-                log("%s error velas: %s" % (activo, e))
+                log("Error analizando %s: %s (%s)" % (activo, e, _donde()))
                 continue
-            velas = sorted(velas, key=lambda v: v["from"])[:-1]
-            if len(velas) < 30 or procesada.get(activo) == velas[-1]["from"]:
-                continue
-            procesada[activo] = velas[-1]["from"]
-
-            senal = buscar_senal(velas)
-            if not senal:
-                continue
-            log("[%s] %s: tercer toque -> %s" % (_hms(), activo, senal.upper()))
-
-            motivo_no = None
-            with _lock:
-                if not _en_horario(hini, hfin):
-                    motivo_no = "fuera de horario"
-                elif est["pl"] <= -stop_loss or est["pl"] >= take_profit:
-                    motivo_no = "límite de sesión alcanzado"
-                elif time.time() < est["pausa_hasta"]:
-                    motivo_no = "bot en pausa"
-                elif max_ops > 0 and est["ops"] + len(est["abiertas"]) >= max_ops:
-                    motivo_no = "límite de operaciones del día"
-                elif len(est["abiertas"]) >= max_simul:
-                    motivo_no = "máximo de operaciones simultáneas"
-                elif activo in est["abiertas"]:
-                    motivo_no = "ya hay una operación abierta en este activo"
-                else:
-                    est["abiertas"].add(activo)
-            if motivo_no:
-                log("Señal ignorada: %s." % motivo_no)
-                continue
-
-            logger.alerta("Señal %s" % senal.upper(), "%s: tercer toque, abriendo operación" % activo)
-            h = threading.Thread(target=ejecutar, args=(activo, senal), daemon=True)
-            h.start()
-            hilos.append(h)
 
         if time.time() - ultimo_estado >= 300:
             ultimo_estado = time.time()
