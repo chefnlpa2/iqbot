@@ -18,7 +18,7 @@ class SettingsActivity : AppCompatActivity() {
         R.id.f_simul to "simul", R.id.f_tol to "tol", R.id.f_minsep to "minsep",
         R.id.f_maxsep to "maxsep", R.id.f_sl to "sl", R.id.f_tp to "tp",
         R.id.f_maxperd to "maxperd", R.id.f_pausa to "pausa", R.id.f_maxops to "maxops",
-        R.id.f_hini to "hini", R.id.f_hfin to "hfin"
+        R.id.f_hini to "hini", R.id.f_hfin to "hfin", R.id.f_reposo to "reposo"
     )
 
     private lateinit var swReal: SwitchCompat

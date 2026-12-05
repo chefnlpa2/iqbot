@@ -376,13 +376,56 @@ def listar_activos(email, password, cuenta, instrumento, mercado):
             _cerrar(api)
 
 
-def _esperar_digital(api, id_op, exp):
-    limite = time.time() + exp * 60 + 180
-    while time.time() < limite:
-        ok, win = api.check_win_digital_v2(id_op)
-        if ok:
-            return float(win) if win is not None else 0.0
-        time.sleep(1)
+def _calc(win, retorno, monto, amount=None):
+    """Beneficio neto de una operación a partir de los datos de IQ Option."""
+    try:
+        base = float(amount) if amount else float(monto)
+    except Exception:
+        base = float(monto)
+    w = str(win or "").lower()
+    if w in ("loose", "loss", "lose"):
+        return -base
+    if w == "equal":
+        return 0.0
+    try:
+        return float(retorno) - base
+    except Exception:
+        return None
+
+
+def _res_async(api, id_op, monto):
+    try:
+        o = api.get_async_order(id_op)
+    except Exception:
+        return None
+    if not isinstance(o, dict):
+        return None
+    cerrado = (o.get("option-closed") or {}).get("msg") or {}
+    if not cerrado:
+        return None
+    abierto = (o.get("option-opened") or {}).get("msg") or {}
+    retorno = cerrado.get("profit_amount", cerrado.get("win_amount"))
+    return _calc(cerrado.get("win"), retorno, monto, abierto.get("amount") or cerrado.get("amount"))
+
+
+def _cerradas(api):
+    try:
+        datos = _con_timeout(lambda: api.get_optioninfo_v2(30), 20)
+    except Exception:
+        return []
+    if not isinstance(datos, dict):
+        return []
+    lista = datos.get("closed_options")
+    if lista is None:
+        lista = (datos.get("msg") or {}).get("closed_options")
+    return lista or []
+
+
+def _res_lista(lista, id_op, monto):
+    for o in lista:
+        ids = o.get("id") or []
+        if any(str(i) == str(id_op) for i in ids):
+            return _calc(o.get("win"), o.get("win_amount"), monto, o.get("amount"))
     return None
 
 
@@ -416,6 +459,7 @@ def run_bot(config_json, files_dir, logger):
     max_perd = int(c["maxperd"])
     pausa_min = int(c["pausa"])
     max_ops = int(c["maxops"])
+    reposo_min = max(0, int(c.get("reposo", 15)))
     hini = _parse_hora(c.get("hini", ""))
     hfin = _parse_hora(c.get("hfin", ""))
 
@@ -424,52 +468,54 @@ def run_bot(config_json, files_dir, logger):
         log(_mensaje_error(motivo))
         return
     log("Conectado a %s. Saldo: %s" % (cuenta, api.get_balance()))
-    log("%s | %s | exp %d min | sep %d-%d min | simultáneas %d" % (
-        instrumento, ", ".join(activos), exp, MIN_SEPARACION, MAX_SEPARACION, max_simul))
+    log("%s | %s | exp %d min | sep %d-%d min | simultáneas %d | reposo %d min" % (
+        instrumento, ", ".join(activos), exp, MIN_SEPARACION, MAX_SEPARACION, max_simul, reposo_min))
     if hini is not None and hfin is not None:
         log("Horario: %s - %s" % (c["hini"], c["hfin"]))
     logger.stats(resumen(files_dir))
 
     est = {"abiertas": set(), "pl": 0.0, "seguidas": 0, "pausa_hasta": 0.0,
            "ops": _ops_hoy(files_dir)}
+    pend = {}     # id de operación -> datos, esperando resultado
+    reposo = {}   # activo -> hora hasta la que no se analiza
     hilos = []
 
-    def ejecutar(activo, senal):
-        res = None
+    def abrir(activo, senal):
         ok = False
         id_op = None
         try:
-            if instrumento == "digitales":
-                with _buy_lock:
+            with _buy_lock:
+                if instrumento == "digitales":
                     ok, id_op = api.buy_digital_spot_v2(activo, monto, senal, exp)
-                if ok:
-                    res = _esperar_digital(api, id_op, exp)
-            else:
-                with _buy_lock:
+                else:
                     ok, id_op = api.buy(monto, activo, senal, exp)
-                if ok:
-                    res = float(api.check_win_v3(id_op))
-            if not ok:
-                log("No se pudo abrir la operación en %s: %s" % (activo, id_op))
         except Exception as e:
-            log("Error operando %s: %s" % (activo, e))
+            log("Error abriendo %s: %s" % (activo, e))
+        if ok and id_op:
+            with _lock:
+                pend[id_op] = {"activo": activo, "senal": senal, "t": time.time(), "exp": exp}
+            log("[%s] %s %s abierta (id %s)." % (_hms(), activo, senal.upper(), id_op))
+        else:
+            log("No se pudo abrir la operación en %s: %s" % (activo, id_op))
+            with _lock:
+                est["abiertas"].discard(activo)
+                reposo.pop(activo, None)
 
+    def registrar(info, res):
+        activo, senal = info["activo"], info["senal"]
         pausar = False
         with _lock:
             est["abiertas"].discard(activo)
-            if res is not None:
-                est["pl"] += res
-                est["ops"] += 1
-                if res < 0:
-                    est["seguidas"] += 1
-                elif res > 0:
-                    est["seguidas"] = 0
-                if max_perd > 0 and est["seguidas"] >= max_perd:
-                    pausar = True
-                    est["pausa_hasta"] = time.time() + pausa_min * 60
-                    est["seguidas"] = 0
-        if res is None:
-            return
+            est["pl"] += res
+            est["ops"] += 1
+            if res < 0:
+                est["seguidas"] += 1
+            elif res > 0:
+                est["seguidas"] = 0
+            if max_perd > 0 and est["seguidas"] >= max_perd:
+                pausar = True
+                est["pausa_hasta"] = time.time() + pausa_min * 60
+                est["seguidas"] = 0
         _guardar(files_dir, activo, senal, monto, res)
         estado = "GANADA" if res > 0 else ("PERDIDA" if res < 0 else "EMPATE")
         log("[%s] %s %s %s: %+.2f" % (_hms(), activo, senal.upper(), estado, res))
@@ -479,9 +525,49 @@ def run_bot(config_json, files_dir, logger):
             log("Pausa de %d min por %d pérdidas seguidas." % (pausa_min, max_perd))
             logger.alerta("Pausa activada", "%d pérdidas seguidas: pausa de %d min" % (max_perd, pausa_min))
 
+    def resolver():
+        """Busca el resultado de las operaciones abiertas (se llama desde el hilo principal)."""
+        with _lock:
+            ids = list(pend.keys())
+        cache = None
+        for id_op in ids:
+            info = pend.get(id_op)
+            if info is None:
+                continue
+            res = None
+            try:
+                if instrumento == "digitales":
+                    ok, win = api.check_win_digital_v2(id_op)
+                    if ok:
+                        res = float(win) if win is not None else 0.0
+                else:
+                    res = _res_async(api, id_op, monto)
+                    if res is None:
+                        if cache is None:
+                            cache = _cerradas(api)
+                        res = _res_lista(cache, id_op, monto)
+            except Exception:
+                res = None
+            edad = time.time() - info["t"]
+            if res is None:
+                if edad > info["exp"] * 60 + 600:
+                    log("No pude leer el resultado de %s (id %s). Revísalo en IQ Option." % (info["activo"], id_op))
+                    with _lock:
+                        pend.pop(id_op, None)
+                        est["abiertas"].discard(info["activo"])
+                elif edad > info["exp"] * 60 + 90 and not info.get("avisado"):
+                    info["avisado"] = True
+                    vistos = [o.get("id") for o in (cache or [])[:3]]
+                    log("Esperando resultado de %s (id %s). Cerradas vistas: %s" % (info["activo"], id_op, vistos))
+                continue
+            with _lock:
+                pend.pop(id_op, None)
+            registrar(info, res)
+
     procesada = {}
     avisados = set()
     ultimo_estado = 0.0
+    ultimo_res = 0.0
     while not _stop:
         with _lock:
             pl = est["pl"]
@@ -493,6 +579,12 @@ def run_bot(config_json, files_dir, logger):
         t_fin = time.time() + TIMEFRAME - (time.time() % TIMEFRAME) + 0.5
         while time.time() < t_fin and not _stop:
             time.sleep(0.5)
+            if pend and time.time() - ultimo_res >= 10 and t_fin - time.time() > 8:
+                ultimo_res = time.time()
+                try:
+                    resolver()
+                except Exception as e:
+                    log("Error leyendo resultados: %s (%s)" % (e, _donde()))
         if _stop:
             break
 
@@ -507,6 +599,8 @@ def run_bot(config_json, files_dir, logger):
         for activo in activos:
             if _stop:
                 break
+            if time.time() < reposo.get(activo, 0):
+                continue  # activo en reposo tras operar
             try:
                 def _velas(a=activo):
                     with _candles_lock:
@@ -544,14 +638,17 @@ def run_bot(config_json, files_dir, logger):
                         motivo_no = "ya hay una operación abierta en este activo"
                     else:
                         est["abiertas"].add(activo)
+                        reposo[activo] = time.time() + reposo_min * 60
                 if motivo_no:
                     log("Señal ignorada: %s." % motivo_no)
                     continue
 
                 logger.alerta("Señal %s" % senal.upper(), "%s: tercer toque, abriendo operación" % activo)
-                h = threading.Thread(target=ejecutar, args=(activo, senal), daemon=True)
+                h = threading.Thread(target=abrir, args=(activo, senal), daemon=True)
                 h.start()
                 hilos.append(h)
+                if reposo_min > 0:
+                    log("%s en reposo %d min." % (activo, reposo_min))
             except Exception as e:
                 log("Error analizando %s: %s (%s)" % (activo, e, _donde()))
                 continue
@@ -561,12 +658,29 @@ def run_bot(config_json, files_dir, logger):
             with _lock:
                 pl = est["pl"]
                 ab = len(est["abiertas"])
-            log("[%s] Analizando %s - abiertas %d - sesión %+.2f" % (_hhmm(), ", ".join(activos), ab, pl))
+            rep = [a for a in activos if reposo.get(a, 0) > time.time()]
+            log("[%s] Analizando %s - abiertas %d - reposo: %s - sesión %+.2f" % (
+                _hhmm(), ", ".join(activos), ab, ", ".join(rep) or "ninguno", pl))
 
-    pendientes = [h for h in hilos if h.is_alive()]
-    if pendientes:
-        log("Esperando el resultado de %d operación(es) abierta(s)..." % len(pendientes))
+    # Fin: esperar el resultado de las operaciones que sigan abiertas
     for h in hilos:
-        h.join(timeout=exp * 60 + 240)
+        h.join(timeout=60)
+    with _lock:
+        n = len(pend)
+    if n:
+        log("Esperando el resultado de %d operación(es) abierta(s)..." % n)
+    while True:
+        with _lock:
+            vivos = list(pend.values())
+        if not vivos:
+            break
+        if time.time() > max(i["t"] + i["exp"] * 60 + 150 for i in vivos):
+            log("No esperé más: %d operación(es) sin resultado. Revísalas en IQ Option." % len(vivos))
+            break
+        try:
+            resolver()
+        except Exception as e:
+            log("Error leyendo resultados: %s (%s)" % (e, _donde()))
+        time.sleep(3)
     logger.stats(resumen(files_dir))
     _cerrar(api)

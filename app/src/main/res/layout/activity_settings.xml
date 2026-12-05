@@ -59,6 +59,8 @@
 <EditText android:id="@+id/f_maxperd" style="@style/Field" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="4dp" android:hint="3" android:inputType="number" /><TextView style="@style/Label" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="12dp" android:text="Duración de la pausa (min)" />
 <EditText android:id="@+id/f_pausa" style="@style/Field" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="4dp" android:hint="30" android:inputType="number" /><TextView style="@style/Label" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="12dp" android:text="Límite de operaciones por día (0 = sin límite)" />
 <EditText android:id="@+id/f_maxops" style="@style/Field" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="4dp" android:hint="20" android:inputType="number" />
+<TextView style="@style/Label" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="12dp" android:text="Reposo del activo tras operar (min, 0 = sin reposo)" />
+<EditText android:id="@+id/f_reposo" style="@style/Field" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="4dp" android:hint="15" android:inputType="number" />
 </LinearLayout>
 <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical"
     android:background="@drawable/bg_card" android:padding="16dp" android:layout_marginTop="12dp">

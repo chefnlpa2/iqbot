@@ -52,7 +52,7 @@ object Config {
         "instrumento" to "binarias", "activos" to "EURUSD", "monto" to "1",
         "sl" to "10", "tp" to "10", "tol" to "0.00015", "minsep" to "20", "maxsep" to "60",
         "exp" to "1", "simul" to "2", "maxperd" to "3", "pausa" to "30", "maxops" to "20",
-        "hini" to "", "hfin" to "", "email" to ""
+        "hini" to "", "hfin" to "", "email" to "", "reposo" to "15"
     )
 
     private fun prefs(c: Context) = c.getSharedPreferences("cfg", Context.MODE_PRIVATE)
@@ -89,7 +89,7 @@ object Config {
         o.put("sl", get(c, "sl").toDoubleOrNull() ?: 10.0)
         o.put("tp", get(c, "tp").toDoubleOrNull() ?: 10.0)
         o.put("tol", get(c, "tol").toDoubleOrNull() ?: 0.00015)
-        for ((k, d) in listOf("minsep" to 20, "maxsep" to 60, "exp" to 1, "simul" to 2, "maxperd" to 3, "pausa" to 30, "maxops" to 20)) {
+        for ((k, d) in listOf("minsep" to 20, "maxsep" to 60, "exp" to 1, "simul" to 2, "maxperd" to 3, "pausa" to 30, "maxops" to 20, "reposo" to 15)) {
             o.put(k, get(c, k).toIntOrNull() ?: d)
         }
         o.put("tz", TimeZone.getDefault().getOffset(System.currentTimeMillis()) / 60000)
