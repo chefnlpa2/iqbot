@@ -13,7 +13,9 @@ Uso:         IQ_EMAIL=... IQ_PASS=... python iq_tercer_toque.py
 AVISO: librería no oficial, puede romperse o ir contra los términos de la
 plataforma. Úsalo SOLO en cuenta PRACTICE hasta validar. Alto riesgo.
 """
+import json
 import os
+import threading
 import time
 from iqoptionapi.stable_api import IQ_Option
 
@@ -112,6 +114,9 @@ def buscar_senal(velas):
 
 
 _stop = False
+_lock = threading.Lock()
+TZ = 0
+CABECERA = "fecha,activo,direccion,monto,resultado\n"
 
 
 def stop():
@@ -119,37 +124,312 @@ def stop():
     _stop = True
 
 
-def run_bot(email, password, cuenta, monto, stop_loss, take_profit, logger):
-    """Llamado desde Android. logger es el servicio Kotlin (método log)."""
-    global _stop, MONTO, STOP_LOSS, TAKE_PROFIT
-    _stop = False
-    MONTO, STOP_LOSS, TAKE_PROFIT = monto, stop_loss, take_profit
-    log = logger.log
+def _ahora():
+    return time.gmtime(time.time() + TZ * 60)
 
+
+def _hms():
+    return time.strftime("%H:%M:%S", _ahora())
+
+
+def _hhmm():
+    return time.strftime("%H:%M", _ahora())
+
+
+def _csv(files_dir):
+    return os.path.join(files_dir, "historial.csv")
+
+
+def _filas(files_dir):
+    ruta = _csv(files_dir)
+    if not os.path.exists(ruta):
+        return []
+    return open(ruta).read().splitlines()[1:]
+
+
+def resumen(files_dir):
+    g = p = 0
+    total = 0.0
+    for linea in _filas(files_dir):
+        try:
+            r = float(linea.split(",")[4])
+        except Exception:
+            continue
+        total += r
+        if r > 0:
+            g += 1
+        elif r < 0:
+            p += 1
+    n = g + p
+    pct = (100.0 * g / n) if n else 0.0
+    return "Ganadas %d | Perdidas %d | Acierto %.0f%% | Beneficio %+.2f" % (g, p, pct, total)
+
+
+def curva(files_dir):
+    """Beneficio acumulado, uno por operación (JSON)."""
+    acum = 0.0
+    out = []
+    for linea in _filas(files_dir):
+        try:
+            acum += float(linea.split(",")[4])
+        except Exception:
+            continue
+        out.append(round(acum, 2))
+    return json.dumps(out)
+
+
+def ultimas(files_dir, n=15):
+    lineas = _filas(files_dir)
+    return "\n".join(lineas[-n:][::-1]) or "Sin operaciones todavía."
+
+
+def _guardar(files_dir, activo, senal, monto, res):
+    ruta = _csv(files_dir)
+    nuevo = not os.path.exists(ruta)
+    with open(ruta, "a") as f:
+        if nuevo:
+            f.write(CABECERA)
+        f.write("%s,%s,%s,%.2f,%.2f\n" % (
+            time.strftime("%Y-%m-%d %H:%M:%S", _ahora()), activo, senal, monto, res))
+
+
+def _ops_hoy(files_dir):
+    hoy = time.strftime("%Y-%m-%d", _ahora())
+    return sum(1 for l in _filas(files_dir) if l.startswith(hoy))
+
+
+def _parse_hora(s):
+    try:
+        h, m = str(s).strip().split(":")
+        return int(h) * 60 + int(m)
+    except Exception:
+        return None
+
+
+def _en_horario(hini, hfin):
+    if hini is None or hfin is None or hini == hfin:
+        return True
+    t = _ahora()
+    m = t.tm_hour * 60 + t.tm_min
+    if hini < hfin:
+        return hini <= m < hfin
+    return m >= hini or m < hfin
+
+
+def _cerrar(api):
+    def _c():
+        try:
+            api.api.close()
+        except Exception:
+            pass
+    threading.Thread(target=_c, daemon=True).start()
+
+
+def _conectar(email, password, cuenta):
     api = IQ_Option(email, password)
     ok, motivo = api.connect()
     if not ok:
-        log("No se pudo conectar: %s" % motivo)
-        return
+        return None, str(motivo)
     api.change_balance(cuenta)
-    saldo_inicial = api.get_balance()
-    log("Conectado a %s. Saldo: %s" % (cuenta, saldo_inicial))
+    return api, ""
+
+
+def _mensaje_error(motivo):
+    m = str(motivo).lower()
+    if "invalid" in m or "credential" in m or "password" in m:
+        return "Email o contraseña incorrectos."
+    if "2fa" in m or "verif" in m:
+        return "IQ Option pide verificación en dos pasos; este bot no la soporta."
+    return "No se pudo conectar: %s" % motivo
+
+
+def probar_conexion(email, password, cuenta):
+    try:
+        api, motivo = _conectar(email, password, cuenta)
+        if api is None:
+            return "ERR|" + _mensaje_error(motivo)
+        saldo = api.get_balance()
+        try:
+            moneda = api.get_currency()
+        except Exception:
+            moneda = ""
+        _cerrar(api)
+        return "OK|%s|%s" % (saldo, moneda)
+    except Exception as e:
+        return "ERR|%s" % e
+
+
+def listar_activos(email, password, cuenta, instrumento, mercado):
+    """Activos abiertos, de mayor a menor pago. JSON [{n, p}] o 'ERR|...'."""
+    try:
+        api, motivo = _conectar(email, password, cuenta)
+        if api is None:
+            return "ERR|" + _mensaje_error(motivo)
+        abiertos = api.get_all_open_time()
+        quiere_otc = (mercado == "otc")
+        res = []
+        if instrumento == "digitales":
+            base = abiertos.get("digital", {})
+            nombres = [n for n, i in base.items()
+                       if i.get("open") and n.upper().endswith("-OTC") == quiere_otc]
+            for n in nombres[:30]:
+                try:
+                    pago = api.get_digital_current_profit(n, 1)
+                except Exception:
+                    pago = False
+                if pago:
+                    pago = float(pago)
+                    if pago <= 1:
+                        pago *= 100
+                    res.append({"n": n, "p": round(pago, 1)})
+        else:
+            base = abiertos.get("turbo", {})  # binarias de 1 a 5 min
+            pagos = api.get_all_profit()
+            for n, i in base.items():
+                if not i.get("open"):
+                    continue
+                if n.upper().endswith("-OTC") != quiere_otc:
+                    continue
+                pago = pagos.get(n, {}).get("turbo")
+                if pago:
+                    res.append({"n": n, "p": round(float(pago) * 100, 1)})
+        _cerrar(api)
+        res.sort(key=lambda x: x["p"], reverse=True)
+        if not res:
+            return "ERR|No hay activos disponibles ahora con esos filtros (mercado cerrado o sin lista OTC)."
+        return json.dumps(res)
+    except Exception as e:
+        return "ERR|%s" % e
+
+
+def _esperar_digital(api, id_op, exp):
+    limite = time.time() + exp * 60 + 180
+    while time.time() < limite:
+        ok, win = api.check_win_digital_v2(id_op)
+        if ok:
+            return float(win) if win is not None else 0.0
+        time.sleep(1)
+    return None
+
+
+def run_bot(config_json, files_dir, logger):
+    """Llamado desde Android. logger = servicio Kotlin (log, alerta, stats)."""
+    global _stop, TZ, TOLERANCIA, MIN_SEPARACION, MAX_SEPARACION, VELAS_HISTORIAL
+    _stop = False
+    c = json.loads(config_json)
+    log = logger.log
+
+    TZ = int(c.get("tz", 0))
+    TOLERANCIA = float(c["tol"])
+    MIN_SEPARACION = int(c["minsep"])
+    MAX_SEPARACION = int(c["maxsep"])
+    VELAS_HISTORIAL = max(200, 2 * MAX_SEPARACION + 60)
+    instrumento = c["instrumento"]
+    cuenta = c["cuenta"]
+    monto = float(c["monto"])
+    stop_loss = float(c["sl"])
+    take_profit = float(c["tp"])
+    exp = int(c["exp"])
+    if instrumento == "digitales":
+        if exp not in (1, 5, 15):
+            log("Digitales solo admiten 1, 5 o 15 min; uso 1 min.")
+            exp = 1
+    elif not 1 <= exp <= 3:
+        log("Expiración fuera de 1-3 min; uso 1 min.")
+        exp = 1
+    activos = [a.strip().upper() for a in str(c["activos"]).split(",") if a.strip()][:6]
+    max_simul = max(1, int(c["simul"]))
+    max_perd = int(c["maxperd"])
+    pausa_min = int(c["pausa"])
+    max_ops = int(c["maxops"])
+    hini = _parse_hora(c.get("hini", ""))
+    hfin = _parse_hora(c.get("hfin", ""))
+
+    api, motivo = _conectar(c["email"], c["password"], cuenta)
+    if api is None:
+        log(_mensaje_error(motivo))
+        return
+    log("Conectado a %s. Saldo: %s" % (cuenta, api.get_balance()))
+    log("%s | %s | exp %d min | sep %d-%d min | simultáneas %d" % (
+        instrumento, ", ".join(activos), exp, MIN_SEPARACION, MAX_SEPARACION, max_simul))
+    if hini is not None and hfin is not None:
+        log("Horario: %s - %s" % (c["hini"], c["hfin"]))
+    logger.stats(resumen(files_dir))
+
+    est = {"abiertas": set(), "pl": 0.0, "seguidas": 0, "pausa_hasta": 0.0,
+           "ops": _ops_hoy(files_dir)}
+    hilos = []
+
+    def ejecutar(activo, senal):
+        res = None
+        ok = False
+        id_op = None
+        try:
+            if instrumento == "digitales":
+                ok, id_op = api.buy_digital_spot_v2(activo, monto, senal, exp)
+                if ok:
+                    res = _esperar_digital(api, id_op, exp)
+            else:
+                ok, id_op = api.buy(monto, activo, senal, exp)
+                if ok:
+                    res = float(api.check_win_v3(id_op))
+            if not ok:
+                log("No se pudo abrir la operación en %s: %s" % (activo, id_op))
+        except Exception as e:
+            log("Error operando %s: %s" % (activo, e))
+
+        pausar = False
+        with _lock:
+            est["abiertas"].discard(activo)
+            if res is not None:
+                est["pl"] += res
+                est["ops"] += 1
+                if res < 0:
+                    est["seguidas"] += 1
+                elif res > 0:
+                    est["seguidas"] = 0
+                if max_perd > 0 and est["seguidas"] >= max_perd:
+                    pausar = True
+                    est["pausa_hasta"] = time.time() + pausa_min * 60
+                    est["seguidas"] = 0
+        if res is None:
+            return
+        _guardar(files_dir, activo, senal, monto, res)
+        estado = "GANADA" if res > 0 else ("PERDIDA" if res < 0 else "EMPATE")
+        log("[%s] %s %s %s: %+.2f" % (_hms(), activo, senal.upper(), estado, res))
+        logger.alerta("Operación %s" % estado, "%s %s: %+.2f" % (activo, senal.upper(), res))
+        logger.stats(resumen(files_dir))
+        if pausar:
+            log("Pausa de %d min por %d pérdidas seguidas." % (pausa_min, max_perd))
+            logger.alerta("Pausa activada", "%d pérdidas seguidas: pausa de %d min" % (max_perd, pausa_min))
 
     procesada = {}
+    ultimo_estado = 0.0
     while not _stop:
-        beneficio = api.get_balance() - saldo_inicial
-        if beneficio <= -STOP_LOSS or beneficio >= TAKE_PROFIT:
-            log("Límite diario alcanzado (%+.2f). Fin." % beneficio)
+        with _lock:
+            pl = est["pl"]
+        if pl <= -stop_loss or pl >= take_profit:
+            log("Límite de sesión alcanzado (%+.2f). Fin." % pl)
+            logger.alerta("Límite de sesión", "Resultado: %+.2f" % pl)
             break
 
-        espera = TIMEFRAME - (time.time() % TIMEFRAME) + 0.5
-        t_fin = time.time() + espera
+        t_fin = time.time() + TIMEFRAME - (time.time() % TIMEFRAME) + 0.5
         while time.time() < t_fin and not _stop:
             time.sleep(0.5)
         if _stop:
             break
 
-        for activo in ACTIVOS:
+        try:
+            if not api.check_connect():
+                log("Reconectando...")
+                api.connect()
+                api.change_balance(cuenta)
+        except Exception as e:
+            log("Error de conexión: %s" % e)
+
+        for activo in activos:
+            if _stop:
+                break
             try:
                 velas = api.get_candles(activo, TIMEFRAME, VELAS_HISTORIAL + 1, time.time())
             except Exception as e:
@@ -163,9 +443,44 @@ def run_bot(email, password, cuenta, monto, stop_loss, take_profit, logger):
             senal = buscar_senal(velas)
             if not senal:
                 continue
-            log("[%s] %s: tercer toque -> %s" % (time.strftime("%H:%M:%S"), activo, senal.upper()))
-            ok, id_op = api.buy(monto, activo, senal, EXPIRACION)
-            if not ok:
-                log("No se pudo abrir la operación: %s" % id_op)
+            log("[%s] %s: tercer toque -> %s" % (_hms(), activo, senal.upper()))
+
+            motivo_no = None
+            with _lock:
+                if not _en_horario(hini, hfin):
+                    motivo_no = "fuera de horario"
+                elif est["pl"] <= -stop_loss or est["pl"] >= take_profit:
+                    motivo_no = "límite de sesión alcanzado"
+                elif time.time() < est["pausa_hasta"]:
+                    motivo_no = "bot en pausa"
+                elif max_ops > 0 and est["ops"] + len(est["abiertas"]) >= max_ops:
+                    motivo_no = "límite de operaciones del día"
+                elif len(est["abiertas"]) >= max_simul:
+                    motivo_no = "máximo de operaciones simultáneas"
+                elif activo in est["abiertas"]:
+                    motivo_no = "ya hay una operación abierta en este activo"
+                else:
+                    est["abiertas"].add(activo)
+            if motivo_no:
+                log("Señal ignorada: %s." % motivo_no)
                 continue
-            log("Resultado: %+.2f" % api.check_win_v3(id_op))
+
+            logger.alerta("Señal %s" % senal.upper(), "%s: tercer toque, abriendo operación" % activo)
+            h = threading.Thread(target=ejecutar, args=(activo, senal), daemon=True)
+            h.start()
+            hilos.append(h)
+
+        if time.time() - ultimo_estado >= 300:
+            ultimo_estado = time.time()
+            with _lock:
+                pl = est["pl"]
+                ab = len(est["abiertas"])
+            log("[%s] Analizando %s - abiertas %d - sesión %+.2f" % (_hhmm(), ", ".join(activos), ab, pl))
+
+    pendientes = [h for h in hilos if h.is_alive()]
+    if pendientes:
+        log("Esperando el resultado de %d operación(es) abierta(s)..." % len(pendientes))
+    for h in hilos:
+        h.join(timeout=exp * 60 + 240)
+    logger.stats(resumen(files_dir))
+    _cerrar(api)

@@ -1,30 +1,42 @@
 <?xml version="1.0" encoding="utf-8"?>
-<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
-    android:layout_width="match_parent" android:layout_height="match_parent"
-    android:orientation="vertical" android:padding="16dp">
+<ScrollView xmlns:android="http://schemas.android.com/apk/res/android" android:layout_width="match_parent" android:layout_height="match_parent"
+    android:fillViewport="true" android:background="@color/bg">
+<LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical" android:padding="20dp">
 
-    <EditText android:id="@+id/email" android:hint="Email IQ Option"
-        android:inputType="textEmailAddress" android:layout_width="match_parent" android:layout_height="wrap_content" />
-    <EditText android:id="@+id/password" android:hint="Contraseña"
-        android:inputType="textPassword" android:layout_width="match_parent" android:layout_height="wrap_content" />
-    <EditText android:id="@+id/monto" android:hint="Monto por operación" android:text="1"
-        android:inputType="numberDecimal" android:layout_width="match_parent" android:layout_height="wrap_content" />
-    <EditText android:id="@+id/stoploss" android:hint="Stop loss diario" android:text="10"
-        android:inputType="numberDecimal" android:layout_width="match_parent" android:layout_height="wrap_content" />
-    <EditText android:id="@+id/takeprofit" android:hint="Take profit diario" android:text="10"
-        android:inputType="numberDecimal" android:layout_width="match_parent" android:layout_height="wrap_content" />
-    <CheckBox android:id="@+id/real" android:text="Cuenta REAL (desmarcado = PRACTICE)"
-        android:layout_width="match_parent" android:layout_height="wrap_content" />
-
-    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal">
-        <Button android:id="@+id/start" android:text="Iniciar"
-            android:layout_width="0dp" android:layout_weight="1" android:layout_height="wrap_content" />
-        <Button android:id="@+id/stop" android:text="Detener"
-            android:layout_width="0dp" android:layout_weight="1" android:layout_height="wrap_content" />
-    </LinearLayout>
-
-    <ScrollView android:id="@+id/scroll" android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1">
-        <TextView android:id="@+id/log" android:textSize="12sp" android:typeface="monospace"
-            android:layout_width="match_parent" android:layout_height="wrap_content" />
-    </ScrollView>
+<LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal" android:gravity="center_vertical">
+<ImageView android:layout_width="38dp" android:layout_height="38dp" android:src="@drawable/ic_logo" android:contentDescription="Logo" />
+<LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:orientation="vertical" android:layout_marginStart="12dp">
+<TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="IQ Bot" android:textSize="20sp" android:textStyle="bold" android:textColor="@color/text" />
+<TextView android:id="@+id/subtitle" android:layout_width="wrap_content" android:layout_height="wrap_content" android:textSize="12sp" android:textColor="@color/hint" />
 </LinearLayout>
+<TextView android:id="@+id/badge" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="● Detenido" android:textSize="13sp" android:textColor="@color/hint" />
+</LinearLayout>
+
+<LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical"
+    android:background="@drawable/bg_card" android:padding="16dp" android:layout_marginTop="20dp">
+<TextView style="@style/Label" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="RESULTADO" />
+<TextView android:id="@+id/stats" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="4dp"
+    android:text="Sin estadísticas todavía" android:textSize="15sp" android:textStyle="bold" android:textColor="@color/text" />
+<com.example.iqbot.ProfitChartView android:id="@+id/chart" android:layout_width="match_parent" android:layout_height="140dp" android:layout_marginTop="12dp" />
+</LinearLayout>
+
+<Button android:id="@+id/toggle" style="@style/BtnPrimary" android:layout_width="match_parent" android:layout_height="wrap_content"
+    android:layout_marginTop="16dp" android:text="Iniciar" />
+
+<LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal" android:layout_marginTop="8dp">
+<Button android:id="@+id/btn_settings" style="@style/BtnSecondary" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:text="Ajustes" />
+<Button android:id="@+id/btn_test" style="@style/BtnSecondary" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:layout_marginStart="8dp" android:text="Probar conexión" />
+<Button android:id="@+id/btn_hist" style="@style/BtnSecondary" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:layout_marginStart="8dp" android:text="Historial" />
+</LinearLayout>
+
+<TextView style="@style/Label" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="20dp" android:text="REGISTRO" />
+<LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical"
+    android:background="@drawable/bg_card" android:padding="12dp" android:layout_marginTop="8dp">
+<TextView android:id="@+id/log" android:layout_width="match_parent" android:layout_height="wrap_content" android:minHeight="160dp"
+    android:textSize="12sp" android:typeface="monospace" android:textColor="@color/text" />
+</LinearLayout>
+
+<Button android:id="@+id/btn_logout" style="@style/BtnSecondary" android:layout_width="match_parent" android:layout_height="wrap_content"
+    android:layout_marginTop="20dp" android:text="Cerrar sesión" />
+</LinearLayout>
+</ScrollView>

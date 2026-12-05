@@ -1,0 +1,74 @@
+<?xml version="1.0" encoding="utf-8"?>
+<ScrollView xmlns:android="http://schemas.android.com/apk/res/android" android:layout_width="match_parent" android:layout_height="match_parent"
+    android:fillViewport="true" android:background="@color/bg">
+<LinearLayout android:id="@+id/root" android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical" android:padding="20dp">
+
+<LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal" android:gravity="center_vertical">
+<TextView android:id="@+id/back" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="←" android:textSize="26sp" android:textColor="@color/text" android:padding="8dp" />
+<TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginStart="8dp" android:text="Ajustes" android:textSize="20sp" android:textStyle="bold" android:textColor="@color/text" />
+</LinearLayout>
+
+<TextView android:id="@+id/banner" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="12dp"
+    android:background="@drawable/bg_banner" android:padding="12dp" android:visibility="gone"
+    android:text="El bot está en ejecución. Detenlo desde la pantalla principal para poder cambiar los ajustes." android:textColor="#FCA5A5" android:textSize="13sp" />
+
+<LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical"
+    android:background="@drawable/bg_card" android:padding="16dp" android:layout_marginTop="12dp">
+<TextView style="@style/Section" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="CUENTA E INSTRUMENTO" />
+<androidx.appcompat.widget.SwitchCompat android:id="@+id/sw_real" android:layout_width="match_parent" android:layout_height="wrap_content"
+    android:layout_marginTop="12dp" android:text="Cuenta REAL (apagado = PRACTICE)" android:textColor="@color/text" />
+<TextView style="@style/Label" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="12dp" android:text="Instrumento" />
+<RadioGroup android:id="@+id/rg_inst" android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal">
+<RadioButton android:id="@+id/rb_bin" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Binarias" android:textColor="@color/text" />
+<RadioButton android:id="@+id/rb_dig" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginStart="24dp" android:text="Digitales" android:textColor="@color/text" />
+</RadioGroup>
+</LinearLayout>
+<LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical"
+    android:background="@drawable/bg_card" android:padding="16dp" android:layout_marginTop="12dp">
+<TextView style="@style/Section" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="ACTIVOS" />
+<TextView style="@style/Label" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="12dp" android:text="Activos (máx. 6, separados por coma)" />
+<EditText android:id="@+id/f_activos" style="@style/Field" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="4dp" android:hint="EURUSD,GBPUSD" android:inputType="textCapCharacters" />
+<LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal" android:layout_marginTop="8dp">
+<Button android:id="@+id/btn_normal" style="@style/BtnSecondary" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:text="Lista mercado normal" />
+<Button android:id="@+id/btn_otc" style="@style/BtnSecondary" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:layout_marginStart="8dp" android:text="Lista OTC" />
+</LinearLayout>
+<TextView style="@style/Label" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="8dp" android:text="Las listas salen de mayor a menor pago y solo con activos que permiten operar de 1 a 3 min (digitales: 1 min)." />
+</LinearLayout>
+<LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical"
+    android:background="@drawable/bg_card" android:padding="16dp" android:layout_marginTop="12dp">
+<TextView style="@style/Section" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="OPERACIÓN" />
+<TextView style="@style/Label" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="12dp" android:text="Monto por operación" />
+<EditText android:id="@+id/f_monto" style="@style/Field" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="4dp" android:hint="1" android:inputType="numberDecimal" /><TextView style="@style/Label" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="12dp" android:text="Expiración (min). Binarias: 1-3. Digitales: 1, 5 o 15" />
+<EditText android:id="@+id/f_exp" style="@style/Field" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="4dp" android:hint="1" android:inputType="number" /><TextView style="@style/Label" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="12dp" android:text="Máx. operaciones simultáneas" />
+<EditText android:id="@+id/f_simul" style="@style/Field" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="4dp" android:hint="2" android:inputType="number" />
+</LinearLayout>
+<LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical"
+    android:background="@drawable/bg_card" android:padding="16dp" android:layout_marginTop="12dp">
+<TextView style="@style/Section" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="ESTRATEGIA" />
+<TextView style="@style/Label" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="12dp" android:text="Tolerancia de toque (precio)" />
+<EditText android:id="@+id/f_tol" style="@style/Field" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="4dp" android:hint="0.00015" android:inputType="numberDecimal" /><TextView style="@style/Label" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="12dp" android:text="Separación mínima entre toques (min)" />
+<EditText android:id="@+id/f_minsep" style="@style/Field" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="4dp" android:hint="20" android:inputType="number" /><TextView style="@style/Label" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="12dp" android:text="Separación máxima entre toques (min)" />
+<EditText android:id="@+id/f_maxsep" style="@style/Field" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="4dp" android:hint="60" android:inputType="number" />
+</LinearLayout>
+<LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical"
+    android:background="@drawable/bg_card" android:padding="16dp" android:layout_marginTop="12dp">
+<TextView style="@style/Section" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="RIESGO" />
+<TextView style="@style/Label" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="12dp" android:text="Stop loss de la sesión" />
+<EditText android:id="@+id/f_sl" style="@style/Field" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="4dp" android:hint="10" android:inputType="numberDecimal" /><TextView style="@style/Label" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="12dp" android:text="Take profit de la sesión" />
+<EditText android:id="@+id/f_tp" style="@style/Field" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="4dp" android:hint="10" android:inputType="numberDecimal" /><TextView style="@style/Label" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="12dp" android:text="Pausa tras X pérdidas seguidas (0 = sin pausa)" />
+<EditText android:id="@+id/f_maxperd" style="@style/Field" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="4dp" android:hint="3" android:inputType="number" /><TextView style="@style/Label" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="12dp" android:text="Duración de la pausa (min)" />
+<EditText android:id="@+id/f_pausa" style="@style/Field" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="4dp" android:hint="30" android:inputType="number" /><TextView style="@style/Label" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="12dp" android:text="Límite de operaciones por día (0 = sin límite)" />
+<EditText android:id="@+id/f_maxops" style="@style/Field" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="4dp" android:hint="20" android:inputType="number" />
+</LinearLayout>
+<LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical"
+    android:background="@drawable/bg_card" android:padding="16dp" android:layout_marginTop="12dp">
+<TextView style="@style/Section" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="HORARIO" />
+<TextView style="@style/Label" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="12dp" android:text="Hora de inicio (HH:MM, vacío = sin horario)" />
+<EditText android:id="@+id/f_hini" style="@style/Field" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="4dp" android:hint="08:00" android:inputType="text" /><TextView style="@style/Label" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="12dp" android:text="Hora de fin (HH:MM)" />
+<EditText android:id="@+id/f_hfin" style="@style/Field" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="4dp" android:hint="12:00" android:inputType="text" />
+</LinearLayout>
+
+<Button android:id="@+id/btn_guardar" style="@style/BtnPrimary" android:layout_width="match_parent" android:layout_height="wrap_content"
+    android:layout_marginTop="20dp" android:layout_marginBottom="12dp" android:text="Guardar" />
+</LinearLayout>
+</ScrollView>
