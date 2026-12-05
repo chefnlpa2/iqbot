@@ -87,7 +87,10 @@ class SettingsActivity : AppCompatActivity() {
         val cuenta = if (swReal.isChecked) "REAL" else "PRACTICE"
         habilitar(btnNormal, false)
         habilitar(btnOtc, false)
-        Toast.makeText(this, "Cargando lista… puede tardar unos segundos", Toast.LENGTH_SHORT).show()
+        val boton = if (mercado == "otc") btnOtc else btnNormal
+        val textoOriginal = boton.text
+        boton.text = "Cargando…"
+        Toast.makeText(this, "Cargando lista… puede tardar hasta 45 segundos", Toast.LENGTH_LONG).show()
         Thread {
             val r = try {
                 Py.bot(this).callAttr("listar_activos", Sesion.email, Sesion.password, cuenta, inst, mercado).toString()
@@ -97,6 +100,7 @@ class SettingsActivity : AppCompatActivity() {
             runOnUiThread {
                 habilitar(btnNormal, true)
                 habilitar(btnOtc, true)
+                boton.text = textoOriginal
                 if (r.startsWith("ERR|")) {
                     dialogo("Lista de activos", r.removePrefix("ERR|"))
                 } else {

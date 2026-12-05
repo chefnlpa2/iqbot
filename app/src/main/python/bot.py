@@ -259,22 +259,56 @@ def probar_conexion(email, password, cuenta):
         return "ERR|%s" % e
 
 
+def _con_timeout(fn, segundos):
+    """Ejecuta fn() en un hilo y lanza TimeoutError si tarda demasiado."""
+    caja = {}
+
+    def _t():
+        try:
+            caja["v"] = fn()
+        except Exception as e:
+            caja["e"] = e
+
+    h = threading.Thread(target=_t, daemon=True)
+    h.start()
+    h.join(segundos)
+    if h.is_alive():
+        raise TimeoutError("tiempo agotado")
+    if "e" in caja:
+        raise caja["e"]
+    return caja.get("v")
+
+
 def listar_activos(email, password, cuenta, instrumento, mercado):
     """Activos abiertos, de mayor a menor pago. JSON [{n, p}] o 'ERR|...'."""
+    api = None
     try:
         api, motivo = _conectar(email, password, cuenta)
         if api is None:
             return "ERR|" + _mensaje_error(motivo)
-        abiertos = api.get_all_open_time()
         quiere_otc = (mercado == "otc")
         res = []
         if instrumento == "digitales":
-            base = abiertos.get("digital", {})
-            nombres = [n for n, i in base.items()
-                       if i.get("open") and n.upper().endswith("-OTC") == quiere_otc]
-            for n in nombres[:30]:
+            datos = _con_timeout(api.get_digital_underlying_list_data, 30)
+            lista = (datos or {}).get("underlying", [])
+            ahora = time.time()
+            nombres = []
+            for u in lista:
+                n = str(u.get("underlying", ""))
+                if not n or n.upper().endswith("-OTC") != quiere_otc:
+                    continue
+                abierto = False
+                for h in u.get("schedule", []):
+                    try:
+                        if h["open"] <= ahora <= h["close"]:
+                            abierto = True
+                    except Exception:
+                        pass
+                if abierto and not u.get("is_suspended"):
+                    nombres.append(n)
+            for n in nombres[:15]:
                 try:
-                    pago = api.get_digital_current_profit(n, 1)
+                    pago = _con_timeout(lambda n=n: api.get_digital_current_profit(n, 1), 8)
                 except Exception:
                     pago = False
                 if pago:
@@ -283,23 +317,32 @@ def listar_activos(email, password, cuenta, instrumento, mercado):
                         pago *= 100
                     res.append({"n": n, "p": round(pago, 1)})
         else:
-            base = abiertos.get("turbo", {})  # binarias de 1 a 5 min
-            pagos = api.get_all_profit()
-            for n, i in base.items():
-                if not i.get("open"):
+            datos = _con_timeout(api.get_all_init_v2, 45)
+            if not datos:
+                return "ERR|IQ Option no respondió con la lista de activos. Inténtalo de nuevo."
+            # "turbo" = binarias de 1 a 5 min
+            for aid, a in datos.get("turbo", {}).get("actives", {}).items():
+                nombre = str(a.get("name", "")).split(".")[-1]
+                if not nombre or not a.get("enabled") or a.get("is_suspended"):
                     continue
-                if n.upper().endswith("-OTC") != quiere_otc:
+                if nombre.upper().endswith("-OTC") != quiere_otc:
                     continue
-                pago = pagos.get(n, {}).get("turbo")
-                if pago:
-                    res.append({"n": n, "p": round(float(pago) * 100, 1)})
-        _cerrar(api)
+                try:
+                    comision = a["option"]["profit"]["commission"]
+                    res.append({"n": nombre, "p": round(100.0 - float(comision), 1)})
+                except Exception:
+                    continue
         res.sort(key=lambda x: x["p"], reverse=True)
         if not res:
             return "ERR|No hay activos disponibles ahora con esos filtros (mercado cerrado o sin lista OTC)."
         return json.dumps(res)
+    except TimeoutError:
+        return "ERR|IQ Option tardó demasiado en responder. Inténtalo de nuevo en un momento."
     except Exception as e:
         return "ERR|%s" % e
+    finally:
+        if api is not None:
+            _cerrar(api)
 
 
 def _esperar_digital(api, id_op, exp):
