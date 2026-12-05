@@ -1,0 +1,28 @@
+format_version: "13"
+default_step_lib_source: https://github.com/bitrise-io/bitrise-steplib.git
+project_type: android
+
+workflows:
+  build_apk:
+    steps:
+    - git-clone@8: {}
+    - script@1:
+        title: Preparar Gradle wrapper
+        inputs:
+        - content: |
+            #!/usr/bin/env bash
+            set -ex
+            if [ ! -f ./gradlew ]; then
+              gradle wrapper --gradle-version 8.7
+            fi
+            chmod +x ./gradlew
+    - script@1:
+        title: Compilar APK debug
+        inputs:
+        - content: |
+            #!/usr/bin/env bash
+            set -ex
+            ./gradlew assembleDebug
+    - deploy-to-bitrise-io@2:
+        inputs:
+        - deploy_path: app/build/outputs/apk/debug/app-debug.apk

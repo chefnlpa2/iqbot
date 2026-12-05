@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent" android:layout_height="match_parent"
+    android:orientation="vertical" android:padding="16dp">
+
+    <EditText android:id="@+id/email" android:hint="Email IQ Option"
+        android:inputType="textEmailAddress" android:layout_width="match_parent" android:layout_height="wrap_content" />
+    <EditText android:id="@+id/password" android:hint="Contraseña"
+        android:inputType="textPassword" android:layout_width="match_parent" android:layout_height="wrap_content" />
+    <EditText android:id="@+id/monto" android:hint="Monto por operación" android:text="1"
+        android:inputType="numberDecimal" android:layout_width="match_parent" android:layout_height="wrap_content" />
+    <EditText android:id="@+id/stoploss" android:hint="Stop loss diario" android:text="10"
+        android:inputType="numberDecimal" android:layout_width="match_parent" android:layout_height="wrap_content" />
+    <EditText android:id="@+id/takeprofit" android:hint="Take profit diario" android:text="10"
+        android:inputType="numberDecimal" android:layout_width="match_parent" android:layout_height="wrap_content" />
+    <CheckBox android:id="@+id/real" android:text="Cuenta REAL (desmarcado = PRACTICE)"
+        android:layout_width="match_parent" android:layout_height="wrap_content" />
+
+    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal">
+        <Button android:id="@+id/start" android:text="Iniciar"
+            android:layout_width="0dp" android:layout_weight="1" android:layout_height="wrap_content" />
+        <Button android:id="@+id/stop" android:text="Detener"
+            android:layout_width="0dp" android:layout_weight="1" android:layout_height="wrap_content" />
+    </LinearLayout>
+
+    <ScrollView android:id="@+id/scroll" android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1">
+        <TextView android:id="@+id/log" android:textSize="12sp" android:typeface="monospace"
+            android:layout_width="match_parent" android:layout_height="wrap_content" />
+    </ScrollView>
+</LinearLayout>
